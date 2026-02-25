@@ -1,5 +1,11 @@
 import Phaser from "phaser";
 
+const PLAYER_SPEED = 180;
+const JUMP_VELOCITY = -600;
+const WORLD_GRAVITY = 900;
+const FALL_GRAVITY_BOOST = 1200;
+const LOW_JUMP_GRAVITY_BOOST = 1800;
+
 let player;
 let stars;
 let bombs;
@@ -10,44 +16,74 @@ let gameOver = false;
 let scoreText;
 
 function preload() {
+  this.load.spritesheet("samurai", "/sprite-sheet.png", {
+    frameWidth: 128,
+    frameHeight: 128
+  });
 }
 
 function create() {
-  this.add.rectangle(0, 0, 800, 600, 0x87ceeb).setOrigin(0);
-
   const graphics = this.make.graphics({ x: 0, y: 0, add: false });
-  graphics.fillStyle(0xffffff, 1);
-  graphics.fillRect(0, 0, 2, 2);
-  graphics.generateTexture("pixel", 2, 2);
+
+  graphics.fillStyle(0x0f1220, 1);
+  graphics.fillRect(0, 0, 800, 600);
+  graphics.generateTexture("sky", 800, 600);
+  graphics.clear();
+
+  graphics.fillStyle(0x3a4a5a, 1);
+  graphics.fillRect(0, 0, 400, 32);
+  graphics.generateTexture("ground", 400, 32);
+  graphics.clear();
+
+  graphics.fillStyle(0xf5c542, 1);
+  graphics.fillCircle(10, 10, 10);
+  graphics.generateTexture("star", 20, 20);
+  graphics.clear();
+
+  graphics.fillStyle(0xd63b3b, 1);
+  graphics.fillCircle(8, 8, 8);
+  graphics.generateTexture("bomb", 16, 16);
   graphics.destroy();
 
-  platforms = this.physics.add.staticGroup();
-  platforms.create(400, 568, "pixel").setDisplaySize(800, 64).refreshBody();
-  platforms.create(600, 400, "pixel").setDisplaySize(220, 28).refreshBody();
-  platforms.create(50, 250, "pixel").setDisplaySize(220, 28).refreshBody();
-  platforms.create(750, 220, "pixel").setDisplaySize(220, 28).refreshBody();
+  this.add.image(400, 300, "sky");
 
-  player = this.physics.add.image(100, 450, "pixel");
-  player.setDisplaySize(32, 48);
-  player.setTint(0x222222);
-  player.body.setSize(32, 48, true);
+  platforms = this.physics.add.staticGroup();
+  platforms.create(400, 568, "ground").setScale(2).refreshBody();
+  platforms.create(600, 400, "ground");
+  platforms.create(50, 250, "ground");
+  platforms.create(750, 220, "ground");
+
+  player = this.physics.add.sprite(100, 450, "samurai");
+  player.setScale(0.45);
   player.setBounce(0.2);
   player.setCollideWorldBounds(true);
+  player.body.setMaxVelocity(PLAYER_SPEED, 900);
+  player.body.setSize(player.displayWidth, player.displayHeight, true);
+
+  this.anims.create({
+    key: "run",
+    frames: this.anims.generateFrameNumbers("samurai", { start: 0, end: 7 }),
+    frameRate: 10,
+    repeat: -1
+  });
+
+  this.anims.create({
+    key: "turn",
+    frames: [{ key: "samurai", frame: 0 }],
+    frameRate: 20
+  });
 
   this.physics.add.collider(player, platforms);
 
   cursors = this.input.keyboard.createCursorKeys();
 
   stars = this.physics.add.group({
-    key: "pixel",
+    key: "star",
     repeat: 11,
     setXY: { x: 12, y: 0, stepX: 70 }
   });
 
   stars.children.iterate((child) => {
-    child.setDisplaySize(20, 20);
-    child.setTint(0xffd43b);
-    child.body.setSize(20, 20, true);
     child.setBounceY(Phaser.Math.FloatBetween(0.4, 0.8));
   });
 
@@ -64,23 +100,36 @@ function create() {
   this.physics.add.collider(player, bombs, hitBomb, null, this);
 }
 
-function update() {
+function update(_time, delta) {
   if (gameOver) {
     return;
   }
 
   if (cursors.left.isDown) {
-    player.setVelocityX(-160);
+    player.setVelocityX(-PLAYER_SPEED);
     player.setFlipX(true);
+    player.anims.play("run", true);
   } else if (cursors.right.isDown) {
-    player.setVelocityX(160);
+    player.setVelocityX(PLAYER_SPEED);
     player.setFlipX(false);
+    player.anims.play("run", true);
   } else {
     player.setVelocityX(0);
+    player.setFlipX(false);
+    player.anims.play("turn");
   }
 
-  if (cursors.up.isDown && player.body.touching.down) {
-    player.setVelocityY(-330);
+  const onGround = player.body.blocked.down || player.body.touching.down;
+
+  if (Phaser.Input.Keyboard.JustDown(cursors.up) && onGround) {
+    player.setVelocityY(JUMP_VELOCITY);
+  }
+
+  const dt = delta / 1000;
+  if (player.body.velocity.y > 0) {
+    player.setVelocityY(player.body.velocity.y + FALL_GRAVITY_BOOST * dt);
+  } else if (player.body.velocity.y < 0 && cursors.up.isUp) {
+    player.setVelocityY(player.body.velocity.y + LOW_JUMP_GRAVITY_BOOST * dt);
   }
 }
 
@@ -96,10 +145,7 @@ function collectStar(playerSprite, star) {
     });
 
     const x = playerSprite.x < 400 ? Phaser.Math.Between(400, 800) : Phaser.Math.Between(0, 400);
-    const bomb = bombs.create(x, 16, "pixel");
-    bomb.setDisplaySize(16, 16);
-    bomb.setTint(0xcc3333);
-    bomb.body.setSize(16, 16, true);
+    const bomb = bombs.create(x, 16, "bomb");
     bomb.setBounce(1);
     bomb.setCollideWorldBounds(true);
     bomb.setVelocity(Phaser.Math.Between(-200, 200), 20);
@@ -111,18 +157,19 @@ function hitBomb(playerSprite) {
   this.physics.pause();
 
   playerSprite.setTint(0xff0000);
+  playerSprite.anims.play("turn");
 
   gameOver = true;
 }
 
 const config = {
-  type: Phaser.CANVAS,
+  type: Phaser.AUTO,
   width: 800,
   height: 600,
   physics: {
     default: "arcade",
     arcade: {
-      gravity: { y: 300 },
+      gravity: { y: WORLD_GRAVITY },
       debug: false
     }
   },
