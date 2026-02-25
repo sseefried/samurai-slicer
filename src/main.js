@@ -17,8 +17,8 @@ let scoreText;
 
 function preload() {
   this.load.spritesheet("samurai", "/sprite-sheet.png", {
-    frameWidth: 128,
-    frameHeight: 128
+    frameWidth: 192,
+    frameHeight: 256
   });
 }
 
