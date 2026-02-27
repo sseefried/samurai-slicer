@@ -1,4 +1,6 @@
 import Phaser from "phaser";
+import { POLYGON_ASSET_CONFIG } from "./data/polygon-assets";
+import { getOrBuildPolygonAsset } from "./utils/polygon-asset";
 
 const PLAYER_SPEED = 180;
 const JUMP_VELOCITY = -600;
@@ -391,21 +393,6 @@ function drawFilledPolygon(graphics, points) {
   graphics.fillPath();
 }
 
-function drawPolygonOutline(graphics, points, close = true) {
-  if (points.length < 2) {
-    return;
-  }
-  graphics.beginPath();
-  graphics.moveTo(points[0].x, points[0].y);
-  for (let i = 1; i < points.length; i += 1) {
-    graphics.lineTo(points[i].x, points[i].y);
-  }
-  if (close) {
-    graphics.closePath();
-  }
-  graphics.strokePath();
-}
-
 function createGame2() {
   function preloadGame2() {
     this.load.image("samuraiProfile", "/samurai-big-profile.png");
@@ -425,51 +412,48 @@ function createGame2() {
 
     const centerX = gameWidth / 2;
     const centerY = gameHeight / 2;
-    const source = this.textures.get("samuraiProfile").getSourceImage();
+    const polygonConfig = POLYGON_ASSET_CONFIG.samuraiBigProfile;
+    const polygonAsset = getOrBuildPolygonAsset(this, polygonConfig);
+    const cutoutTextureKey = polygonConfig.cutoutTextureKey;
     const profileScale = 0.56;
-    const displayWidth = source.width * profileScale;
-    const displayHeight = source.height * profileScale;
+    const displayWidth = polygonAsset.width * profileScale;
+    const displayHeight = polygonAsset.height * profileScale;
 
-    const silhouetteSource = [
-      { x: -330, y: -540 },
-      { x: -20, y: -590 },
-      { x: 250, y: -430 },
-      { x: 390, y: -140 },
-      { x: 320, y: 500 },
-      { x: 10, y: 590 },
-      { x: -310, y: 520 },
-      { x: -420, y: -120 }
-    ];
+    const cut1StartSource = polygonConfig.cuts.first.start;
+    const cut1EndSource = polygonConfig.cuts.first.end;
+    const cut2StartSource = polygonConfig.cuts.second.start;
+    const cut2EndSource = polygonConfig.cuts.second.end;
 
-    const cut1StartSource = { x: -390, y: -220 };
-    const cut1EndSource = { x: 330, y: 40 };
-    const cut2StartSource = { x: -340, y: 80 };
-    const cut2EndSource = { x: 320, y: 320 };
-
-    const basePolygon = scalePolygon(silhouetteSource, profileScale);
+    const hullSource = polygonAsset.hullSource;
+    const basePolygon = scalePolygon(hullSource, profileScale);
     const baseCentroid = polygonCentroid(basePolygon);
-    const cut1Start = scalePolygon([cut1StartSource], profileScale)[0];
-    const cut1End = scalePolygon([cut1EndSource], profileScale)[0];
-    const cut2Start = scalePolygon([cut2StartSource], profileScale)[0];
-    const cut2End = scalePolygon([cut2EndSource], profileScale)[0];
+    const piecePolygons = Array.isArray(polygonAsset.piecePolygonsSource) &&
+      polygonAsset.piecePolygonsSource.length === 3
+      ? polygonAsset.piecePolygonsSource.map((polygon) => scalePolygon(polygon, profileScale))
+      : (() => {
+        const cut1Start = scalePolygon([cut1StartSource], profileScale)[0];
+        const cut1End = scalePolygon([cut1EndSource], profileScale)[0];
+        const cut2Start = scalePolygon([cut2StartSource], profileScale)[0];
+        const cut2End = scalePolygon([cut2EndSource], profileScale)[0];
 
-    const firstSplit = splitPolygonByLine(basePolygon, cut1Start, cut1End);
-    if (firstSplit.length !== 2) {
-      throw new Error("First diagonal cut did not produce two polygons.");
-    }
-    const [firstA, firstB] = firstSplit;
-    const [topPiece, lowerPiece] =
-      polygonAverageY(firstA) < polygonAverageY(firstB) ? [firstA, firstB] : [firstB, firstA];
+        const firstSplit = splitPolygonByLine(basePolygon, cut1Start, cut1End);
+        if (firstSplit.length !== 2) {
+          throw new Error("First diagonal cut did not produce two polygons.");
+        }
+        const [firstA, firstB] = firstSplit;
+        const [topPiece, lowerPiece] =
+          polygonAverageY(firstA) < polygonAverageY(firstB) ? [firstA, firstB] : [firstB, firstA];
 
-    const secondSplit = splitPolygonByLine(lowerPiece, cut2Start, cut2End);
-    if (secondSplit.length !== 2) {
-      throw new Error("Second diagonal cut did not produce two polygons.");
-    }
-    const [secondA, secondB] = secondSplit;
-    const [middlePiece, bottomPiece] =
-      polygonAverageY(secondA) < polygonAverageY(secondB) ? [secondA, secondB] : [secondB, secondA];
+        const secondSplit = splitPolygonByLine(lowerPiece, cut2Start, cut2End);
+        if (secondSplit.length !== 2) {
+          throw new Error("Second diagonal cut did not produce two polygons.");
+        }
+        const [secondA, secondB] = secondSplit;
+        const [middlePiece, bottomPiece] =
+          polygonAverageY(secondA) < polygonAverageY(secondB) ? [secondA, secondB] : [secondB, secondA];
 
-    const piecePolygons = [topPiece, middlePiece, bottomPiece];
+        return [topPiece, middlePiece, bottomPiece];
+      })();
 
     const MatterBody = Phaser.Physics.Matter.Matter.Body;
     this.game2Pieces = piecePolygons
@@ -502,7 +486,7 @@ function createGame2() {
         const body = Array.isArray(bodyResult) ? bodyResult[0] : bodyResult;
         MatterBody.setInertia(body, 3);
 
-        const sprite = this.add.image(centerX, centerY, "samuraiProfile");
+        const sprite = this.add.image(centerX, centerY, cutoutTextureKey);
         sprite.setDisplaySize(displayWidth, displayHeight);
 
         const maskGraphics = this.add.graphics();
@@ -529,15 +513,7 @@ function createGame2() {
         return piece;
       });
 
-    this.game2AssembledSprite = this.add.image(centerX, centerY, "samuraiProfile");
-    this.game2AssembledSprite.setDisplaySize(displayWidth, displayHeight);
-    this.game2AssembledSprite.setDepth(10);
-
     this.time.delayedCall(220, () => {
-      if (this.game2AssembledSprite) {
-        this.game2AssembledSprite.destroy();
-        this.game2AssembledSprite = null;
-      }
       this.game2Pieces.forEach((piece) => {
         MatterBody.setVelocity(piece.body, { x: 0, y: 0 });
         MatterBody.setAngularVelocity(piece.body, 0);
