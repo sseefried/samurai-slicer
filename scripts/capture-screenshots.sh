@@ -28,7 +28,7 @@ Environment:
 
 Examples:
   scripts/capture-screenshots.sh
-  scripts/capture-screenshots.sh --port 4173 --budgets 800,2500,5000 --out screenshots/run-1
+  scripts/capture-screenshots.sh --port 4173 --budgets 800,2500,5000 --out scratch/run-1
 EOF
 }
 
@@ -89,7 +89,7 @@ if [[ -z "$URL" ]]; then
 fi
 
 if [[ -z "$OUT_DIR" ]]; then
-  OUT_DIR="screenshots/$(date +%Y%m%d-%H%M%S)"
+  OUT_DIR="scratch/$(date +%Y%m%d-%H%M%S)"
 fi
 
 if [[ -n "${CHROME_BIN:-}" ]]; then
